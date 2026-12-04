@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Streamora Admin</title>
+<style is:global>
+*{box-sizing:border-box}body{background:#0f172a;color:#fff;font-family:system-ui,sans-serif;max-width:520px;margin:auto;padding:20px}
+input,button{width:100%;padding:13px;margin:6px 0;border-radius:8px;border:0;font-size:16px}
+button{background:#0284c7;color:#fff;cursor:pointer}button:disabled{opacity:.5}
+li{display:flex;gap:10px;align-items:center;justify-content:space-between;background:#1e293b;padding:8px 12px;border-radius:8px;margin:8px 0}
+li button{width:auto;background:#b91c1c;padding:8px 12px}ul{padding:0}
+</style>
+</head>
+<body>
+<h2>Streamora Admin</h2>
+<input id="repo" placeholder="username/repository">
+<input id="token" type="password" placeholder="GitHub token">
+<button id="login">লগইন</button>
+<p id="msg" role="status"></p>
+<section id="panel" hidden>
+<input id="title" placeholder="ভিডিওর নাম">
+<input id="url" placeholder="YouTube / Google Drive / MP4 লিংক (https://)">
+<button id="add">ভিডিও যোগ করুন</button>
+<ul id="list"></ul>
+</section>
+<script is:inline>
+const $=id=>document.getElementById(id);let videos=[],sha;
+$('repo').value=sessionStorage.repo||'';$('token').value=sessionStorage.token||'';
+async function api(path,opt={}){
+  const r=await fetch(`https://api.github.com/repos/${$('repo').value.trim()}${path}`,{...opt,cache:'no-store',headers:{Authorization:'Bearer '+$('token').value.trim(),Accept:'application/vnd.github+json'}});
+  if(!r.ok)throw new Error(r.status);return r.json();
+}
+const enc=s=>btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+const dec=s=>new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g,'')),c=>c.charCodeAt(0)));
+async function load(){const f=await api('/contents/public/videos.json');sha=f.sha;videos=JSON.parse(dec(f.content));render()}
+function render(){$('list').replaceChildren(...videos.map((v,i)=>{
+  const li=document.createElement('li'),s=document.createElement('span'),b=document.createElement('button');
+  s.textContent=v.title;b.textContent='মুছুন';
+  b.onclick=()=>{if(confirm('মুছে ফেলবেন?'))save(videos.filter((_,n)=>n!==i))};
+  li.append(s,b);return li}))}
+async function save(next){
+  $('add').disabled=true;$('msg').textContent='সেভ হচ্ছে...';
+  try{
+    const r=await api('/contents/public/videos.json',{method:'PUT',body:JSON.stringify({message:'Update videos',sha,content:enc(JSON.stringify(next,null,2))})});
+    sha=r.content.sha;videos=next;render();$('msg').textContent='সেভ হয়েছে। সাইটে দেখাতে ১-২ মিনিট লাগতে পারে।';
+    return true;
+  }catch(e){$('msg').textContent='সেভ হয়নি ('+e.message+')। আবার লগইন করে চেষ্টা করুন।'}
+  finally{$('add').disabled=false}
+}
+$('login').onclick=async()=>{
+  try{await load();sessionStorage.repo=$('repo').value;sessionStorage.token=$('token').value;$('panel').hidden=false;$('msg').textContent='লগইন হয়েছে'}
+  catch(e){$('panel').hidden=true;$('msg').textContent='লগইন হয়নি ('+e.message+')। repo ও token ঠিক আছে কিনা দেখুন।'}
+};
+$('add').onclick=async()=>{
+  const title=$('title').value.trim(),url=$('url').value.trim();
+  if(!title||!url.startsWith('https://'))return $('msg').textContent='নাম ও সঠিক https লিংক দিন।';
+  if(await save([{title,url},...videos])){$('title').value='';$('url').value=''}
+};
+</script>
+</body>
+</html>
